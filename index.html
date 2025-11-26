@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AetherOS v4.1</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Use Inter font (Tailwind default) and apply custom style for monospace terminals -->
+    <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        /*
+         * Custom Styles for the Dystopian AI Aesthetic (AetherOS)
+         */
+
+        :root {
+            --neon-green: #00ff41;
+            --dark-bg: #031406;
+            --window-bg: #05240c;
+            --border-color: #008020;
+            --text-color: var(--neon-green);
+        }
+
+        body {
+            background-color: var(--dark-bg);
+            color: var(--text-color);
+            font-family: 'Space Mono', monospace;
+            overflow: hidden; /* Prevent body scroll */
+        }
+
+        /* Neon Glow Effect for Text and Borders */
+        .neon-glow {
+            text-shadow: 0 0 5px var(--neon-green), 0 0 10px rgba(0, 255, 65, 0.4);
+            border-color: var(--border-color);
+            box-shadow: 0 0 5px rgba(0, 255, 65, 0.5), inset 0 0 2px rgba(0, 255, 65, 0.3);
+        }
+
+        /* Scanline Overlay (Simulating CRT Monitor) */
+        .scanlines::after {
+            content: "";
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            background: repeating-linear-gradient(
+                to bottom,
+                rgba(0, 0, 0, 0.1) 0px,
+                rgba(0, 0, 0, 0.5) 1px,
+                transparent 2px
+            );
+            opacity: 0.3;
+        }
+
+        /* Window Styling */
+        .aether-window {
+            background-color: var(--window-bg);
+            border: 2px solid var(--border-color);
+            min-width: 200px;
+            min-height: 150px;
+            position: absolute;
+            z-index: 10;
+            cursor: default;
+            resize: both; /* Allow CSS resizing */
+            overflow: hidden;
+            border-radius: 4px;
+        }
+
+        /* Draggable Header for Windows */
+        .window-header {
+            cursor: grab;
+            user-select: none;
+            border-bottom: 1px solid var(--border-color);
+        }
+
+        /* Terminal specific styling */
+        .terminal-output {
+            height: calc(100% - 2rem); /* Account for header */
+            overflow-y: auto;
+            white-space: pre-wrap;
+            padding: 1rem;
+            line-height: 1.4;
+        }
+
+        /* Blinking cursor for the terminal */
+        .cursor {
+            animation: blink 0.7s infinite step-end;
+        }
+
+        @keyframes blink {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0; }
+        }
+    </style>
+</head>
+<body class="h-screen w-screen flex flex-col scanlines">
+
+    <!-- Header / Taskbar -->
+    <header id="taskbar" class="w-full h-10 px-4 flex items-center justify-between border-b-2 border-green-500 neon-glow bg-opacity-10 bg-black">
+        <div class="text-lg font-bold">
+            <span class="text-red-500">[!ERROR]</span> AetherOS v4.1
+        </div>
+        <div id="system-time" class="text-sm">
+            00:00:00 / 00-00-00
+        </div>
+    </header>
+
+    <!-- Desktop Area (Main Workspace) -->
+    <main id="desktop" class="flex-grow w-full p-4 relative">
+        <!-- System Console Message -->
+        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 text-center">
+            <p class="text-xl md:text-3xl neon-glow animate-pulse">
+                [[ E M E R G E N C Y  P R O T O C O L  0 0 1  E N G A G E D ]]
+            </p>
+            <p class="mt-4 text-sm md:text-base">
+                System integrity: <span class="text-yellow-400">NOMINAL</span> | User authentication: <span class="text-red-600">PENDING</span>
+            </p>
+        </div>
+
+        <!-- Launch Pad (Bottom-Center) -->
+        <div class="absolute bottom-4 left-1/2 transform -translate-x-1/2 flex space-x-4">
+            <button onclick="launchApp('Terminal')" class="px-4 py-2 text-xs md:text-sm neon-glow hover:bg-green-800 transition duration-150 border-2 rounded-lg">
+                &gt; TERMINAL.EXE
+            </button>
+            <button onclick="launchApp('File Viewer')" class="px-4 py-2 text-xs md:text-sm neon-glow hover:bg-green-800 transition duration-150 border-2 rounded-lg">
+                [FILE] DATA_HIVE
+            </button>
+            <button onclick="showInfo('System Log', 'FATAL EXCEPTION: Kernel panic on attempt to access non-existent process memory segment 0x011337.')" class="px-4 py-2 text-xs md:text-sm neon-glow hover:bg-green-800 transition duration-150 border-2 rounded-lg text-red-500">
+                LOG ERRORS
+            </button>
+        </div>
+
+        <!-- Placeholder for Windows (The two example windows will be generated here) -->
+
+    </main>
+
+    <script>
+        // Global state to track all windows and z-index
+        let activeZIndex = 20;
+        const desktop = document.getElementById('desktop');
+
+        // --- Utility Functions ---
+
+        /**
+         * Formats the current time and date for the taskbar.
+         */
+        function updateSystemTime() {
+            const now = new Date();
+            const time = now.toTimeString().split(' ')[0]; // HH:MM:SS
+            const date = now.toLocaleDateString('en-US', { year: '2-digit', month: '2-digit', day: '2-digit' }).replace(/\//g, '-');
+            document.getElementById('system-time').textContent = `${time} / ${date}`;
+        }
+        setInterval(updateSystemTime, 1000);
+        updateSystemTime(); // Initial call
+
+        /**
+         * Brings a window to the front and increments the global z-index.
+         * @param {HTMLElement} windowElement - The window container element.
+         */
+        function focusWindow(windowElement) {
+            activeZIndex++;
+            windowElement.style.zIndex = activeZIndex;
+        }
+
+        // --- Window Management ---
+
+        /**
+         * Makes an element draggable and focusable.
+         * @param {HTMLElement} element - The window container.
+         * @param {HTMLElement} header - The draggable handle (usually the title bar).
+         */
+        function makeDraggable(element, header) {
+            let pos1 = 0, pos2 = 0, pos3 = 0, pos4 = 0;
+
+            const dragMouseDown = (e) => {
+                e = e || window.event;
+                e.preventDefault();
+                focusWindow(element);
+
+                // Get the mouse cursor position at startup:
+                pos3 = e.clientX;
+                pos4 = e.clientY;
+
+                document.onmouseup = closeDragElement;
+                document.onmousemove = elementDrag;
+            }
+
+            const elementDrag = (e) => {
+                e = e || window.event;
+                e.preventDefault();
+                // Calculate the new cursor position:
+                pos1 = pos3 - e.clientX;
+                pos2 = pos4 - e.clientY;
+                pos3 = e.clientX;
+                pos4 = e.clientY;
+
+                // Set the element's new position:
+                element.style.top = (element.offsetTop - pos2) + "px";
+                element.style.left = (element.offsetLeft - pos1) + "px";
+            }
+
+            const closeDragElement = () => {
+                // Stop moving when mouse button is released
+                document.onmouseup = null;
+                document.onmousemove = null;
+            }
+
+            header.onmousedown = dragMouseDown;
+
+            // Handle touch events for dragging (for mobile responsiveness)
+            header.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                focusWindow(element);
+
+                const touch = e.touches[0];
+                pos3 = touch.clientX;
+                pos4 = touch.clientY;
+
+                document.addEventListener('touchend', closeDragElement);
+                document.addEventListener('touchmove', elementTouchDrag);
+            }, { passive: false });
+
+            const elementTouchDrag = (e) => {
+                const touch = e.touches[0];
+                pos1 = pos3 - touch.clientX;
+                pos2 = pos4 - touch.clientY;
+                pos3 = touch.clientX;
+                pos4 = touch.clientY;
+
+                element.style.top = (element.offsetTop - pos2) + "px";
+                element.style.left = (element.offsetLeft - pos1) + "px";
+            }
+        }
+
+        /**
+         * Creates and launches a new OS window.
+         * @param {string} title - The title of the window/app.
+         */
+        function launchApp(title) {
+            // Check if the window already exists
+            const existingWindow = document.getElementById(title.replace(/\s/g, '-'));
+            if (existingWindow) {
+                focusWindow(existingWindow);
+                return;
+            }
+
+            const windowId = title.replace(/\s/g, '-');
+            const windowEl = document.createElement('div');
+            windowEl.id = windowId;
+            windowEl.className = 'aether-window p-1 shadow-xl transition-all duration-300';
+            // Set initial position based on viewport size
+            const initialX = Math.random() * (desktop.offsetWidth * 0.1);
+            const initialY = Math.random() * (desktop.offsetHeight * 0.1);
+            windowEl.style.left = `${initialX + 50}px`;
+            windowEl.style.top = `${initialY + 50}px`;
+
+            // Set default size
+            windowEl.style.width = '600px';
+            windowEl.style.height = '400px';
+
+            // Ensure window is on top
+            focusWindow(windowEl);
+
+            // Create Window Structure (Header and Body)
+            windowEl.innerHTML = `
+                <div class="window-header flex justify-between items-center px-3 py-1 bg-black bg-opacity-20">
+                    <span class="font-bold text-sm">${title} [P.ID ${Math.floor(Math.random() * 9999)}]</span>
+                    <button onclick="this.closest('.aether-window').remove()" class="text-red-500 hover:text-red-300 font-bold leading-none">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                        </svg>
+                    </button>
+                </div>
+                <div class="window-body p-2 h-full">
+                    <!-- Content will be added here -->
+                </div>
+            `;
+
+            desktop.appendChild(windowEl);
+
+            // Make it draggable
+            const headerEl = windowEl.querySelector('.window-header');
+            makeDraggable(windowEl, headerEl);
+
+            // Add specific content
+            const bodyEl = windowEl.querySelector('.window-body');
+            if (title === 'Terminal') {
+                createTerminalContent(bodyEl);
+            } else if (title === 'File Viewer') {
+                createFileViewerContent(bodyEl);
+            } else {
+                bodyEl.innerHTML = `<p class="p-4 text-sm">Application ${title} is running. Status: UNKNOWN. Memory Segment: 0x${Math.floor(Math.random() * 0xFFF).toString(16).toUpperCase()}.</p>`;
+            }
+
+            // Re-focus on click anywhere in the window body
+            windowEl.addEventListener('mousedown', () => focusWindow(windowEl));
+        }
+
+        /**
+         * Creates content for the File Viewer window.
+         * @param {HTMLElement} container - The body of the window.
+         */
+        function createFileViewerContent(container) {
+            container.innerHTML = `
+                <div class="flex h-full">
+                    <!-- Sidebar: Directory Tree -->
+                    <div class="w-1/4 p-2 border-r border-dashed border-gray-700 overflow-y-auto h-full text-sm">
+                        <p class="font-bold">SYSTEM_ROOT/</p>
+                        <ul class="ml-2 mt-1 list-none">
+                            <li>|_ <span class="text-yellow-400">USERS/</span></li>
+                            <li class="ml-4">|_ ADMIN/</li>
+                            <li class="ml-4">|_ GUEST/</li>
+                            <li>|_ <span class="text-yellow-400">LOGS/</span></li>
+                            <li class="ml-2">|_ ERROR.LOG</li>
+                            <li class="ml-2">|_ KERNEL.DUMP</li>
+                            <li>|_ <span class="text-red-500">DECRYPTED_DATA.BIN</span></li>
+                            <li>|_ CONFIG/</li>
+                        </ul>
+                    </div>
+
+                    <!-- Main View: File Content Preview -->
+                    <div class="flex-grow p-2 text-xs overflow-y-auto h-full">
+                        <p class="text-gray-400">Viewing: DECRYPTED_DATA.BIN</p>
+                        <pre class="mt-2 text-yellow-300">
+0x000000 | 41 4c 49 43 45 20 49 53  20 4c 49 53 54 45 4e 49 | ALICE IS LISTENING
+0x000010 | 4e 47 2e 2e 2e 0a 0d 44  4f 20 4e 4f 54 20 54 52 | NG...DO NOT TR
+0x000020 | 55 53 54 20 54 48 45 20  53 59 53 54 45 4d 2e 0a | UST THE SYSTEM.
+0x000030 | 0d 46 49 4c 45 20 45 4e  44 0a 0d 00 00 00 00 00 | FILE END......
+                        </pre>
+                    </div>
+                </div>
+            `;
+        }
+
+
+        // --- Terminal Simulation ---
+
+        const TERMINAL_OUTPUT_SEQUENCE = [
+            'Initializing AetherOS Core services...',
+            'Establishing secure channel to Mainframe [0x78a0]...',
+            'Channel status: <span class="text-red-500">FAILURE</span>. Retrying...',
+            'Establishing secure channel to Mainframe [0x78a0]...',
+            'Channel status: <span class="text-green-500">SUCCESS</span>.',
+            'Access Granted.',
+            'AetherOS v4.1 (Build 2077.03.14)',
+            'Enter "help" for a list of available commands.',
+            '\n'
+        ];
+
+        /**
+         * Creates and starts the content simulation for the Terminal window.
+         * @param {HTMLElement} container - The body of the window.
+         */
+        function createTerminalContent(container) {
+            const terminalId = `terminal-${Math.random().toString(36).substr(2, 9)}`;
+            container.classList.remove('p-2'); // Remove default padding for full-bleed terminal look
+            container.innerHTML = `
+                <div id="${terminalId}" class="terminal-output text-xs h-full w-full"></div>
+                <div class="terminal-input-bar p-1 flex items-center border-t border-dashed border-green-700 bg-black bg-opacity-30">
+                    <span class="text-yellow-400">AETHER:\\&gt;</span>
+                    <input type="text" id="${terminalId}-input" class="flex-grow ml-2 bg-transparent focus:outline-none neon-glow text-green-300" placeholder="Type command...">
+                </div>
+            `;
+
+            const outputEl = document.getElementById(terminalId);
+            const inputEl = document.getElementById(`${terminalId}-input`);
+            let currentSequenceIndex = 0;
+
+            // Simple "Typewriter" effect
+            const typeNextLine = () => {
+                if (currentSequenceIndex < TERMINAL_OUTPUT_SEQUENCE.length) {
+                    const line = TERMINAL_OUTPUT_SEQUENCE[currentSequenceIndex];
+                    let charIndex = 0;
+                    outputEl.innerHTML += `
+                        <div id="line-${currentSequenceIndex}" class="terminal-line"></div>
+                    `;
+                    const currentLineEl = document.getElementById(`line-${currentSequenceIndex}`);
+
+                    const typeChar = () => {
+                        if (charIndex < line.length) {
+                            currentLineEl.innerHTML = line.substring(0, charIndex + 1) + '<span class="cursor">_</span>';
+                            charIndex++;
+                            setTimeout(typeChar, 25); // typing speed
+                        } else {
+                            currentLineEl.innerHTML = line; // remove cursor
+                            currentSequenceIndex++;
+                            setTimeout(typeNextLine, 500); // delay before next line
+                        }
+                    };
+                    typeChar();
+                } else {
+                    // Start user input simulation
+                    outputEl.innerHTML += '<span class="text-yellow-400">AETHER:\\&gt;</span> <span class="cursor">_</span>';
+                    inputEl.focus();
+                }
+            };
+
+            // Handle user input (simple command parsing)
+            inputEl.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter') {
+                    e.preventDefault();
+                    const command = inputEl.value.trim().toUpperCase();
+                    outputEl.innerHTML = outputEl.innerHTML.replace('<span class="cursor">_</span>', ''); // Remove old cursor
+
+                    let response = '';
+                    switch (command) {
+                        case 'HELP':
+                            response = 'Available commands: STATUS, ECHO [TEXT], CONTACT, EXIT. Type "CONTACT" for essential data.';
+                            break;
+                        case 'STATUS':
+                            response = 'STATUS REPORT: Subsystems nominal. Mainframe connection stable. Local temperature 38.5C (Warning: High).';
+                            break;
+                        case 'CONTACT':
+                            response = 'CONTACT: ALICE is listening. Do not trust the system.';
+                            break;
+                        case 'EXIT':
+                            // Close the terminal window
+                            inputEl.closest('.aether-window').remove();
+                            return;
+                        case '':
+                            response = '';
+                            break;
+                        default:
+                            if (command.startsWith('ECHO ')) {
+                                response = command.substring(5);
+                            } else {
+                                response = `ERROR: Command not recognized: ${command}`;
+                            }
+                            break;
+                    }
+
+                    outputEl.innerHTML += `<br><span class="text-yellow-400">AETHER:\\&gt;</span> ${inputEl.value}<br>${response}<br><span class="text-yellow-400">AETHER:\\&gt;</span> <span class="cursor">_</span>`;
+                    outputEl.scrollTop = outputEl.scrollHeight; // Scroll to bottom
+                    inputEl.value = '';
+                }
+            });
+
+            // Start the boot sequence
+            typeNextLine();
+        }
+
+        // --- Simple Message Box Function (Alternative to alert()) ---
+
+        function showInfo(title, message) {
+            const windowId = 'Info-' + Math.random().toString(36).substr(2, 9);
+            const windowEl = document.createElement('div');
+            windowEl.id = windowId;
+            windowEl.className = 'aether-window p-1 shadow-xl fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-50';
+            windowEl.style.width = '350px';
+            windowEl.style.height = '180px';
+            focusWindow(windowEl); // Ensure it's on top
+
+            windowEl.innerHTML = `
+                <div class="window-header flex justify-between items-center px-3 py-1 bg-red-900 bg-opacity-30 border-b border-red-500">
+                    <span class="font-bold text-sm text-red-400">${title}</span>
+                    <button onclick="this.closest('.aether-window').remove()" class="text-red-500 hover:text-red-300 font-bold leading-none">X</button>
+                </div>
+                <div class="window-body p-4 text-sm h-full">
+                    <p>${message}</p>
+                    <div class="mt-4 text-center">
+                        <button onclick="this.closest('.aether-window').remove()" class="px-4 py-1 text-xs neon-glow border-2 rounded-lg hover:bg-red-800 transition duration-150">
+                            ACKNOWLEDGE
+                        </button>
+                    </div>
+                </div>
+            `;
+            desktop.appendChild(windowEl);
+        }
+
+    </script>
+</body>
+</html>
